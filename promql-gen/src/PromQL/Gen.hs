@@ -299,7 +299,7 @@ instance GenValid LabelName where
   shrinkValid = filter isValid . map LabelName . shrinkValid . unLabelName
 
 instance GenValid MetricName where
-  genValid = MetricName <$> genIdentifier
+  genValid = (MetricName <$> genIdentifier) `suchThat` isValid
   shrinkValid = filter isValid . map MetricName . shrinkValid . unMetricName
 
 -- | A name Prometheus will read as one.

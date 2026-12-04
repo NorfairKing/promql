@@ -70,3 +70,11 @@ spec = do
                 Sort a,
                 SortDescending a
               ]
+
+  describe "metricName" $ do
+    it "refuses a name Prometheus reads as a keyword or a number, in any case" $
+      map metricName ["atan2", "on", "ON", "ignoring", "group_left", "group_right", "bool", "inf", "Inf", "nan", "NaN"]
+        `shouldBe` replicate 11 Nothing
+    it "takes a keyword that Prometheus also reads as a metric name" $
+      map metricName ["sum", "by", "offset", "and"]
+        `shouldBe` map (Just . MetricName) ["sum", "by", "offset", "and"]

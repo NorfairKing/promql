@@ -645,8 +645,19 @@ newtype MetricName = MetricName {unMetricName :: Text}
 
 instance Validity MetricName where
   validate name =
-    declare "the name is one Prometheus will read as a metric name" $
-      isMetricIdentifier (unMetricName name)
+    mconcat
+      [ declare "the name is one Prometheus will read as a metric name" $
+          isMetricIdentifier (unMetricName name),
+        declare "the name is not one Prometheus reads as something other than a metric" $
+          Text.toLower (unMetricName name) `notElem` wordsReadAsOtherThanMetrics
+      ]
+
+-- | The names Prometheus refuses as a metric's, in any case, found by asking
+-- it: a few of its keywords, and the words it reads as numbers.
+-- The rest of its keywords, such as @sum@ and @offset@, it reads as metric
+-- names too.
+wordsReadAsOtherThanMetrics :: [Text]
+wordsReadAsOtherThanMetrics = ["atan2", "on", "ignoring", "group_left", "group_right", "bool", "inf", "nan"]
 
 metricName :: Text -> Maybe MetricName
 metricName text = constructValid (MetricName text)
