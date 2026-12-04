@@ -260,6 +260,7 @@ data Ramp = Ramp
 -- The increment is checked on its own as well, because a ramp of one sample
 -- never adds it.
 instance Validity Ramp where
+  -- [allow:HsValidateExtendsGeneric] Every field is a Double or a Word, which are always valid, so genericValidate would be a mutant nothing can kill.
   validate ramp =
     mconcat
       [ declare "the increment is a finite number" $ isFinite (rampIncrement ramp),

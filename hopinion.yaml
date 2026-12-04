@@ -1,0 +1,9 @@
+# Rules this repository has decided against, for now.
+#
+# Not a disagreement with the standard. Each is a rule this repository adopted
+# after the code it judges was already written, with a backlog too large to
+# clear in the change that turned the rule on. Turned off rather than suppressed
+# at each site: a suppression says a reader looked at that line and decided,
+# and nobody has.
+disabled-rules:
+  - HsPrefixNaming

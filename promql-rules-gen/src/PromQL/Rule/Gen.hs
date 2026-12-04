@@ -175,7 +175,9 @@ instance GenValid AlertTest where
       <*> (nubBy ((==) `on` expectedAlertLabels) <$> genValid)
   shrinkValid = filter isValid . shrinkValidStructurally
 
-instance GenValid ExpectedAlert
+instance GenValid ExpectedAlert where
+  genValid = genValidStructurallyWithoutExtraChecking
+  shrinkValid = shrinkValidStructurallyWithoutExtraFiltering
 
 instance GenValid ExprTest where
   genValid =

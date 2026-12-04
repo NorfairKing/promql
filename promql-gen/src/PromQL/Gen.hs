@@ -178,21 +178,33 @@ instance GenValid Aggregation where
   genValid = genAggregation
   shrinkValid = filter isValid . shrinkValidStructurally
 
-instance GenValid Grouping
+instance GenValid Grouping where
+  genValid = genValidStructurallyWithoutExtraChecking
+  shrinkValid = shrinkValidStructurallyWithoutExtraFiltering
 
-instance GenValid BinOp
+instance GenValid BinOp where
+  genValid = genValidStructurallyWithoutExtraChecking
+  shrinkValid = shrinkValidStructurallyWithoutExtraFiltering
 
-instance GenValid Comparison
+instance GenValid Comparison where
+  genValid = genValidStructurallyWithoutExtraChecking
+  shrinkValid = shrinkValidStructurallyWithoutExtraFiltering
 
-instance GenValid Answering
+instance GenValid Answering where
+  genValid = genValidStructurallyWithoutExtraChecking
+  shrinkValid = shrinkValidStructurallyWithoutExtraFiltering
 
-instance GenValid Matching
+instance GenValid Matching where
+  genValid = genValidStructurallyWithoutExtraChecking
+  shrinkValid = shrinkValidStructurallyWithoutExtraFiltering
 
 instance GenValid Call where
   genValid = genCall
   shrinkValid = filter isValid . shrinkValidStructurally
 
-instance GenValid RangeFunction
+instance GenValid RangeFunction where
+  genValid = genValidStructurallyWithoutExtraChecking
+  shrinkValid = shrinkValidStructurallyWithoutExtraFiltering
 
 instance GenValid RangeVector where
   genValid = genRange
@@ -238,7 +250,9 @@ instance GenValid Selector where
         }
   shrinkValid = filter isValid . shrinkValidStructurally
 
-instance GenValid Matcher
+instance GenValid Matcher where
+  genValid = genValidStructurallyWithoutExtraChecking
+  shrinkValid = shrinkValidStructurallyWithoutExtraFiltering
 
 -- | A value a matcher can carry, which is text Prometheus can read back.
 --

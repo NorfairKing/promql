@@ -117,7 +117,14 @@ instance Validity Expr where
         case expr of
           Number x -> validateQueryNumber x
           String text -> validateQueryText text
-          _ -> valid
+          Window _ -> valid
+          Vector _ -> valid
+          OverTime _ _ -> valid
+          QuantileOverTime _ _ -> valid
+          Apply _ -> valid
+          LabelReplace _ _ -> valid
+          Aggregate {} -> valid
+          Binary {} -> valid
       ]
 
 validateQueryNumber :: Double -> Validation
@@ -568,6 +575,7 @@ data Regexp
   deriving (Show, Eq, Generic)
 
 instance Validity Regexp where
+  -- [allow:HsValidateExtendsGeneric] Every field is Text, which is always valid, so genericValidate would be a mutant nothing can kill.
   validate = \case
     Literally text -> validateQueryText text
     AnyOf texts -> foldMap validateQueryText texts
@@ -592,10 +600,8 @@ data Duration
 -- | Prometheus reads a duration into a 64-bit count of nanoseconds, so one
 -- longer than that span is not a duration it has anywhere to put.  The bounds
 -- are per unit because that is how one is written.
--- Written without 'genericValidate': every field here is a 'Word' or a
--- 'Text', whose validity is trivial, so it would add nothing and the mutation
--- testing says as much.
 instance Validity Duration where
+  -- [allow:HsValidateExtendsGeneric] Every field is a Word or a Text, which are always valid, so genericValidate would be a mutant nothing can kill.
   validate duration =
     mconcat
       [ declare "a window written as something to fill in later is a dollar and a name" $
@@ -603,7 +609,13 @@ instance Validity Duration where
             DurationVariable variable -> case Text.uncons variable of
               Just ('$', name) -> not (Text.null name) && Text.all continuesName name
               _ -> False
-            _ -> True,
+            Milliseconds _ -> True
+            Seconds _ -> True
+            Minutes _ -> True
+            Hours _ -> True
+            Days _ -> True
+            Weeks _ -> True
+            Years _ -> True,
         declare "the duration is one Prometheus has somewhere to put" $
           case duration of
             Milliseconds n -> n <= 9223372036854
@@ -630,6 +642,7 @@ newtype LabelName = LabelName {unLabelName :: Text}
   deriving (Show, Eq, Ord, Generic)
 
 instance Validity LabelName where
+  -- [allow:HsValidateExtendsGeneric] The field is a Text, which is always valid, so genericValidate would be a mutant nothing can kill.
   validate name =
     declare "the name is one Prometheus will read as a label name" $
       isIdentifier (unLabelName name)
@@ -644,6 +657,7 @@ newtype MetricName = MetricName {unMetricName :: Text}
   deriving (Show, Eq, Ord, Generic)
 
 instance Validity MetricName where
+  -- [allow:HsValidateExtendsGeneric] The field is a Text, which is always valid, so genericValidate would be a mutant nothing can kill.
   validate name =
     mconcat
       [ declare "the name is one Prometheus will read as a metric name" $

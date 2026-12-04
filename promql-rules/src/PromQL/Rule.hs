@@ -102,9 +102,8 @@ ruleGroupCodec =
 newtype RuleGroupName = RuleGroupName {unRuleGroupName :: Text}
   deriving (Show, Eq, Ord, Generic)
 
--- | Without 'genericValidate', here and for 'AlertName': a 'Text' is always
--- valid, so it would add nothing, and the mutation testing says as much.
 instance Validity RuleGroupName where
+  -- [allow:HsValidateExtendsGeneric] The field is a Text, which is always valid, so genericValidate would be a mutant nothing can kill.
   validate name =
     declare "the group name is not empty" $
       not (Text.null (unRuleGroupName name))
@@ -187,6 +186,7 @@ newtype AlertName = AlertName {unAlertName :: Text}
   deriving (Show, Eq, Ord, Generic)
 
 instance Validity AlertName where
+  -- [allow:HsValidateExtendsGeneric] The field is a Text, which is always valid, so genericValidate would be a mutant nothing can kill.
   validate name =
     declare "the alert name is not empty" $
       not (Text.null (unAlertName name))

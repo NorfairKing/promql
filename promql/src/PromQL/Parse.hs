@@ -185,11 +185,21 @@ signed =
         offsetAtStart <- getOffset
         symbol "-"
         operand <- signed
+        let negatedNonNumber :: Parser Expr
+            negatedNonNumber = do
+              setOffset offsetAtStart
+              customFailure NegatedNonNumber
         case operand of
           Number x -> pure (Number (negate x))
-          _ -> do
-            setOffset offsetAtStart
-            customFailure NegatedNonNumber,
+          Window _ -> negatedNonNumber
+          String _ -> negatedNonNumber
+          Vector _ -> negatedNonNumber
+          OverTime _ _ -> negatedNonNumber
+          QuantileOverTime _ _ -> negatedNonNumber
+          Apply _ -> negatedNonNumber
+          LabelReplace _ _ -> negatedNonNumber
+          Aggregate {} -> negatedNonNumber
+          Binary {} -> negatedNonNumber,
       symbol "+" *> signed,
       powerLevel
     ]
@@ -329,7 +339,7 @@ atomParser =
               _ -> do
                 setOffset offsetAtStart
                 customFailure OffsetOfNonSelector
-          ranged -> pure ranged
+          ranged@(OperandRange _) -> pure ranged
 
 -- | A function, an aggregation, or a metric, which all start with a name.
 namedParser :: Parser Operand
@@ -453,7 +463,15 @@ functions =
       asString :: Expr -> Maybe Text
       asString = \case
         String text -> Just text
-        _ -> Nothing
+        Number _ -> Nothing
+        Window _ -> Nothing
+        Vector _ -> Nothing
+        OverTime _ _ -> Nothing
+        QuantileOverTime _ _ -> Nothing
+        Apply _ -> Nothing
+        LabelReplace _ _ -> Nothing
+        Aggregate {} -> Nothing
+        Binary {} -> Nothing
       labelReplace :: [Operand] -> Maybe Expr
       labelReplace arguments = do
         (inner, texts) <- case arguments of

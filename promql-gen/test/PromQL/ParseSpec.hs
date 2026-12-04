@@ -210,11 +210,11 @@ spec = do
             Vector (metric (MetricName "info"))
           ]
 
-    it "reads a metric name with colons in it, first or later" $
-      map parseExpr ["job:x:rate5m", ":x"]
+    it "reads a metric name that starts with an underscore or a colon, or has colons later" $
+      map parseExpr ["job:x:rate5m", ":x", "_x"]
         `shouldBe` map
           (Right . Vector . metric . MetricName)
-          ["job:x:rate5m", ":x"]
+          ["job:x:rate5m", ":x", "_x"]
 
     it "reads past spaces around a label name in a grouping" $
       parseExpr "sum by ( a , b ) (x)"

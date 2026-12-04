@@ -2,10 +2,13 @@
   description = "promql";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    nixpkgs-26_05.url = "github:NixOS/nixpkgs/nixos-26.05";
     pre-commit-hooks.url = "github:cachix/pre-commit-hooks.nix";
     validity.url = "github:NorfairKing/validity";
     validity.flake = false;
+    autodocodec.url = "github:NorfairKing/autodocodec";
+    autodocodec.flake = false;
     safe-coloured-text.url = "github:NorfairKing/safe-coloured-text";
     safe-coloured-text.flake = false;
     fast-myers-diff.url = "github:NorfairKing/fast-myers-diff";
@@ -26,8 +29,10 @@
   outputs =
     { self
     , nixpkgs
+    , nixpkgs-26_05
     , pre-commit-hooks
     , validity
+    , autodocodec
     , safe-coloured-text
     , fast-myers-diff
     , sydtest
@@ -39,7 +44,7 @@
     }:
     let
       system = "x86_64-linux";
-      pkgs = import nixpkgs {
+      pkgsFor = nixpkgs: import nixpkgs {
         inherit system;
         # These are all rights reserved, which nixpkgs reads as unfree and
         # will not build without being told it may.
@@ -47,6 +52,7 @@
         overlays = [
           self.overlays.default
           (import (validity + "/nix/overlay.nix"))
+          (import (autodocodec + "/nix/overlay.nix"))
           (import (safe-coloured-text + "/nix/overlay.nix"))
           (import (fast-myers-diff + "/nix/overlay.nix"))
           (import (sydtest + "/nix/overlay.nix"))
@@ -56,6 +62,7 @@
           (import (hopinion + "/nix/overlay.nix"))
         ];
       };
+      pkgs = pkgsFor nixpkgs;
       # The packages this repository has, which the checks below are made
       # one per.  A list rather than something read out of the overlay,
       # because the overlay is a callPackage line per package and nothing else.
@@ -84,139 +91,152 @@
         };
       } // promqlPackages;
 
-      checks.${system} = {
-        inherit (pkgs.haskellPackages) promql promql-gen promql-rules promql-rules-gen promql-e2e;
-        pre-commit = pre-commit-hooks.lib.${system}.run {
-          src = ./.;
-          hooks = {
-            # Only formatters here; the checkers are separate checks with
-            # properly filtered sources, so that a checker failing does not
-            # look like a file needing to be rewritten.
-            hpack.enable = true;
-            ormolu.enable = true;
-            nixpkgs-fmt.enable = true;
-            nixpkgs-fmt.excludes = [ ".*/default.nix" ];
-            cabal2nix.enable = true;
-            tagref.enable = true;
+      checks.${system} =
+        let
+          backwardCompatibilityCheckFor = nixpkgs:
+            let
+              backwardPkgs = pkgsFor nixpkgs;
+            in
+            backwardPkgs.linkFarm "backward-compatibility-check"
+              (map (name: { inherit name; path = backwardPkgs.haskellPackages.${name}; }) packageNames);
+          allNixpkgs = {
+            inherit nixpkgs-26_05;
+          };
+          backwardCompatibilityChecks = pkgs.lib.mapAttrs (_: backwardCompatibilityCheckFor) allNixpkgs;
+        in
+        backwardCompatibilityChecks // {
+          inherit (pkgs.haskellPackages) promql promql-gen promql-rules promql-rules-gen promql-e2e;
+          pre-commit = pre-commit-hooks.lib.${system}.run {
+            src = ./.;
+            hooks = {
+              # Only formatters here; the checkers are separate checks with
+              # properly filtered sources, so that a checker failing does not
+              # look like a file needing to be rewritten.
+              hpack.enable = true;
+              ormolu.enable = true;
+              nixpkgs-fmt.enable = true;
+              nixpkgs-fmt.excludes = [ ".*/default.nix" ];
+              cabal2nix.enable = true;
+              tagref.enable = true;
+            };
+          };
+          hlint-check =
+            let
+              mkHlintCheck = name:
+                let
+                  src = pkgs.lib.cleanSourceWith {
+                    src = ./${name};
+                    filter = path: type:
+                      type == "directory" || pkgs.lib.hasSuffix ".hs" (baseNameOf path);
+                  };
+                in
+                pkgs.runCommand "hlint-check-${name}"
+                  {
+                    nativeBuildInputs = [ pkgs.haskellPackages.hlint ];
+                  } ''
+                  hlint --hint=${./.hlint.yaml} ${src}
+                  touch $out
+                '';
+            in
+            pkgs.linkFarm "hlint-check" (builtins.listToAttrs (map
+              (name: { name = "hlint-${name}"; value = mkHlintCheck name; })
+              packageNames));
+          statix-check = pkgs.runCommand "statix-check"
+            {
+              nativeBuildInputs = [ pkgs.statix ];
+            } ''
+            statix check ${
+              pkgs.lib.cleanSourceWith {
+                src = ./.;
+                filter = path: type:
+                  (type == "directory" || pkgs.lib.hasSuffix ".nix" (baseNameOf path))
+                  && baseNameOf path != "default.nix";
+              }
+            }
+            touch $out
+          '';
+          deadnix-check = pkgs.runCommand "deadnix-check"
+            {
+              nativeBuildInputs = [ pkgs.deadnix ];
+            } ''
+            deadnix --fail ${
+              pkgs.lib.cleanSourceWith {
+                src = ./.;
+                filter = path: type:
+                  (type == "directory" || pkgs.lib.hasSuffix ".nix" (baseNameOf path))
+                  && baseNameOf path != "default.nix";
+              }
+            }
+            touch $out
+          '';
+          # Roots are what the tests reach, which is why includeTests is on: for a
+          # library the API is the thing to keep alive, and the suite exercises
+          # all of it.  An export no test reaches is reported, which is the
+          # report worth having.
+          weeder-check = pkgs.weeder-nix.makeWeederCheck {
+            weederToml = ./weeder.toml;
+            packages = packageNames;
+            includeTests = true;
+          };
+          hopinion = pkgs.hopinion.makeHopinionCheck {
+            src = ./.;
+            packages = packageNames;
+          };
+          coverage-report = pkgs.dekking.makeCoverageReport {
+            name = "promql-coverage-report";
+            packages = [ "promql" "promql-rules" ];
+            coverage = [ "promql-gen" "promql-rules-gen" ];
+            # Rendering is what both suites are about, so anything much below
+            # this means a case went in without a test.
+            threshold = 80; # %
+          };
+          # Every mutation of the renderers should be caught: they are pure
+          # functions over small types, with suites that assert the text.
+          #
+          # Each library is mutated against its own suite only.
+          # The rules suite reaches the parser and the renderer too, but only
+          # through the codecs, so running it for every mutation of those took
+          # seconds a mutation and killed none that the library's own suite
+          # did not.
+          mutation = pkgs.haskellPackages.sydtest.mutationCheck {
+            name = "mutation-promql";
+            configFile = ./mutation.yaml;
+            libraries = [ "promql" ];
+            tests = [ "promql-gen" ];
+            # A mutation can make a test allocate without end, and it is killed
+            # when it runs out of heap: the lower the limit, the sooner.
+            # The suites run in far less than this.
+            testProcessMemLimit = "1g";
+            coverageJobs = 16;
+          };
+          mutation-rules = pkgs.haskellPackages.sydtest.mutationCheck {
+            name = "mutation-promql-rules";
+            configFile = ./mutation.yaml;
+            libraries = [ "promql-rules" ];
+            tests = [ "promql-rules-gen" ];
+            testProcessMemLimit = "1g";
+            coverageJobs = 16;
+          };
+          # The README's example is a module of the end-to-end suite, from its
+          # imports down, so that the example is compiled and run.  This is what
+          # keeps the two the same text.
+          readme-example-check = pkgs.runCommand "readme-example-check" { } ''
+            awk '/^```haskell$/ { inBlock = 1; next } /^```$/ { inBlock = 0 } inBlock' \
+              ${./README.md} > readme.hs
+            sed -n '/^import /,$p' ${./promql-e2e/test/PromQL/E2E/ReadmeSpec.hs} > spec.hs
+            if ! diff -u spec.hs readme.hs; then
+              echo "The README's example differs from promql-e2e/test/PromQL/E2E/ReadmeSpec.hs."
+              exit 1
+            fi
+            touch $out
+          '';
+          # The one check that asks Prometheus rather than us.  Here rather
+          # than in the overlay: it is this repository's own harness, and
+          # nothing importing the overlay should be handed it.
+          e2e-test = pkgs.callPackage ./nix/e2e-test.nix {
+            inherit (pkgs.haskellPackages) promql-e2e;
           };
         };
-        hlint-check =
-          let
-            mkHlintCheck = name:
-              let
-                src = pkgs.lib.cleanSourceWith {
-                  src = ./${name};
-                  filter = path: type:
-                    type == "directory" || pkgs.lib.hasSuffix ".hs" (baseNameOf path);
-                };
-              in
-              pkgs.runCommand "hlint-check-${name}"
-                {
-                  nativeBuildInputs = [ pkgs.haskellPackages.hlint ];
-                } ''
-                hlint --hint=${./.hlint.yaml} ${src}
-                touch $out
-              '';
-          in
-          pkgs.linkFarm "hlint-check" (builtins.listToAttrs (map
-            (name: { name = "hlint-${name}"; value = mkHlintCheck name; })
-            packageNames));
-        statix-check = pkgs.runCommand "statix-check"
-          {
-            nativeBuildInputs = [ pkgs.statix ];
-          } ''
-          statix check ${
-            pkgs.lib.cleanSourceWith {
-              src = ./.;
-              filter = path: type:
-                (type == "directory" || pkgs.lib.hasSuffix ".nix" (baseNameOf path))
-                && baseNameOf path != "default.nix";
-            }
-          }
-          touch $out
-        '';
-        deadnix-check = pkgs.runCommand "deadnix-check"
-          {
-            nativeBuildInputs = [ pkgs.deadnix ];
-          } ''
-          deadnix --fail ${
-            pkgs.lib.cleanSourceWith {
-              src = ./.;
-              filter = path: type:
-                (type == "directory" || pkgs.lib.hasSuffix ".nix" (baseNameOf path))
-                && baseNameOf path != "default.nix";
-            }
-          }
-          touch $out
-        '';
-        # Roots are what the tests reach, which is why includeTests is on: for a
-        # library the API is the thing to keep alive, and the suite exercises
-        # all of it.  An export no test reaches is reported, which is the
-        # report worth having.
-        weeder-check = pkgs.weeder-nix.makeWeederCheck {
-          weederToml = ./weeder.toml;
-          packages = packageNames;
-          includeTests = true;
-        };
-        hopinion = pkgs.hopinion.makeHopinionCheck {
-          src = ./.;
-          packages = packageNames;
-        };
-        coverage-report = pkgs.dekking.makeCoverageReport {
-          name = "promql-coverage-report";
-          packages = [ "promql" "promql-rules" ];
-          coverage = [ "promql-gen" "promql-rules-gen" ];
-          # Rendering is what both suites are about, so anything much below
-          # this means a case went in without a test.
-          threshold = 80; # %
-        };
-        # Every mutation of the renderers should be caught: they are pure
-        # functions over small types, with suites that assert the text.
-        #
-        # Each library is mutated against its own suite only.
-        # The rules suite reaches the parser and the renderer too, but only
-        # through the codecs, so running it for every mutation of those took
-        # seconds a mutation and killed none that the library's own suite
-        # did not.
-        mutation = pkgs.haskellPackages.sydtest.mutationCheck {
-          name = "mutation-promql";
-          configFile = ./mutation.yaml;
-          libraries = [ "promql" ];
-          tests = [ "promql-gen" ];
-          # A mutation can make a test allocate without end, and it is killed
-          # when it runs out of heap: the lower the limit, the sooner.
-          # The suites run in far less than this.
-          testProcessMemLimit = "1g";
-          coverageJobs = 16;
-        };
-        mutation-rules = pkgs.haskellPackages.sydtest.mutationCheck {
-          name = "mutation-promql-rules";
-          configFile = ./mutation.yaml;
-          libraries = [ "promql-rules" ];
-          tests = [ "promql-rules-gen" ];
-          testProcessMemLimit = "1g";
-          coverageJobs = 16;
-        };
-        # The README's example is a module of the end-to-end suite, from its
-        # imports down, so that the example is compiled and run.  This is what
-        # keeps the two the same text.
-        readme-example-check = pkgs.runCommand "readme-example-check" { } ''
-          awk '/^```haskell$/ { inBlock = 1; next } /^```$/ { inBlock = 0 } inBlock' \
-            ${./README.md} > readme.hs
-          sed -n '/^import /,$p' ${./promql-e2e/test/PromQL/E2E/ReadmeSpec.hs} > spec.hs
-          if ! diff -u spec.hs readme.hs; then
-            echo "The README's example differs from promql-e2e/test/PromQL/E2E/ReadmeSpec.hs."
-            exit 1
-          fi
-          touch $out
-        '';
-        # The one check that asks Prometheus rather than us.  Here rather
-        # than in the overlay: it is this repository's own harness, and
-        # nothing importing the overlay should be handed it.
-        e2e-test = pkgs.callPackage ./nix/e2e-test.nix {
-          inherit (pkgs.haskellPackages) promql-e2e;
-        };
-      };
 
       devShells.${system}.default =
         let
